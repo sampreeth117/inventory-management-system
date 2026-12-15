@@ -47,7 +47,7 @@ def manage_sandbox_session():
     sandbox_id = session.get("sandbox_id")
     started_at = session.get("sandbox_started_at")
 
-    if not sandbox_id or not started_at:
+    if not sandbox_id or started_at is None:
         sandbox_id = secrets.token_urlsafe(16)
         session["sandbox_id"] = sandbox_id
         session["sandbox_started_at"] = now
