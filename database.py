@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from werkzeug.security import generate_password_hash
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inventory.db")
 
@@ -15,10 +16,20 @@ def init_db():
     cur = conn.cursor()
 
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS warehouses (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE,
-            location TEXT NOT NULL
+            location TEXT NOT NULL,
+            is_archived INTEGER NOT NULL DEFAULT 0
         )
     """)
 
@@ -26,7 +37,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS products (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE,
-            category TEXT NOT NULL
+            category TEXT NOT NULL,
+            is_archived INTEGER NOT NULL DEFAULT 0
         )
     """)
 
@@ -47,13 +59,26 @@ def init_db():
             to_warehouse_id INTEGER,
             quantity INTEGER NOT NULL,
             movement_type TEXT NOT NULL,
+            is_archived INTEGER NOT NULL DEFAULT 0,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
 
-    # Add sample data if empty
-    count = cur.execute("SELECT COUNT(*) FROM warehouses").fetchone()[0]
-    if count == 0:
+    # Seed default users if empty
+    user_count = cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    if user_count == 0:
+        cur.executemany(
+            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+            [
+                ("admin", generate_password_hash("admin123"), "admin"),
+                ("manager", generate_password_hash("manager123"), "manager"),
+                ("rep", generate_password_hash("rep123"), "representative"),
+            ],
+        )
+
+    # Seed sample inventory data if empty
+    wh_count = cur.execute("SELECT COUNT(*) FROM warehouses").fetchone()[0]
+    if wh_count == 0:
         cur.executemany(
             "INSERT INTO warehouses (name, location) VALUES (?, ?)",
             [

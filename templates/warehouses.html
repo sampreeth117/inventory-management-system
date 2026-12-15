@@ -17,24 +17,50 @@
 </div>
 
 <div class="box">
-  <h2>Warehouses</h2>
+  <div class="box-header">
+    <h2>Warehouses</h2>
+    {% if session.get('role') == 'admin' %}
+      {% if show_archived %}
+        <a href="{{ url_for('warehouses') }}" class="btn-link btn-secondary btn-sm">Hide Archived</a>
+      {% else %}
+        <a href="{{ url_for('warehouses', archived=1) }}" class="btn-link btn-secondary btn-sm">Show Archived</a>
+      {% endif %}
+    {% endif %}
+  </div>
   <table>
     <thead>
       <tr>
-        <th>ID</th>
+        <th>S.No.</th>
         <th>Name</th>
         <th>Location</th>
+        {% if session.get('role') == 'admin' %}
+          <th>Status</th>
+          <th>Actions</th>
+        {% endif %}
       </tr>
     </thead>
     <tbody>
       {% for w in warehouses %}
         <tr>
-          <td>{{ w.id }}</td>
-          <td>{{ w.name }}</td>
+          <td>{{ loop.index }}</td>
+          <td><a href="{{ url_for('warehouse_detail', warehouse_id=w.id) }}">{{ w.name }}</a></td>
           <td>{{ w.location }}</td>
+          {% if session.get('role') == 'admin' %}
+            <td>{{ "Archived" if w.is_archived else "Active" }}</td>
+            <td>
+              <div class="actions">
+                <form class="inline-form" method="POST" action="{{ url_for('archive_warehouse', warehouse_id=w.id) }}">
+                  <button type="submit" class="btn-secondary btn-sm">{{ "Unarchive" if w.is_archived else "Archive" }}</button>
+                </form>
+                <form class="inline-form" method="POST" action="{{ url_for('delete_warehouse', warehouse_id=w.id) }}" onsubmit="return confirm('Delete this warehouse permanently?');">
+                  <button type="submit" class="btn-danger btn-sm">Delete</button>
+                </form>
+              </div>
+            </td>
+          {% endif %}
         </tr>
       {% else %}
-        <tr><td colspan="3">No warehouses yet.</td></tr>
+        <tr><td colspan="5">No warehouses yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

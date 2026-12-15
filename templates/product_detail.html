@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block content %}
+<p><a href="{{ url_for('products') }}">&larr; Back to Products</a></p>
+
+<div class="box">
+  <div class="box-header">
+    <h2>{{ product.name }}</h2>
+    <span class="muted">Category: {{ product.category }} | Total Stock: {{ total_qty }} | Status: {{ "Archived" if product.is_archived else "Active" }}</span>
+  </div>
+
+  {% if session.get('role') in ['admin', 'manager'] %}
+    <h3>Edit Product</h3>
+    <form method="POST" action="{{ url_for('product_detail', product_id=product.id) }}">
+      <div class="field">
+        <label for="name">Product Name</label>
+        <input type="text" id="name" name="name" value="{{ product.name }}" required>
+      </div>
+      <div class="field">
+        <label for="category">Category</label>
+        <input type="text" id="category" name="category" value="{{ product.category }}" required>
+      </div>
+      <button type="submit">Save Changes</button>
+    </form>
+  {% endif %}
+
+  {% if session.get('role') == 'admin' %}
+    <div class="actions" style="margin-top: 14px;">
+      <form class="inline-form" method="POST" action="{{ url_for('archive_product', product_id=product.id) }}">
+        <button type="submit" class="btn-secondary">{{ "Unarchive Product" if product.is_archived else "Archive Product" }}</button>
+      </form>
+      <form class="inline-form" method="POST" action="{{ url_for('delete_product', product_id=product.id) }}" onsubmit="return confirm('Delete this product permanently?');">
+        <button type="submit" class="btn-danger">Delete Product</button>
+      </form>
+    </div>
+  {% endif %}
+</div>
+
+<div class="box">
+  <h2>Stock by Warehouse</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>S.No.</th>
+        <th>Warehouse</th>
+        <th>Location</th>
+        <th>Quantity</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in stock_rows %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>
+            {% if session.get('role') != 'representative' %}
+              <a href="{{ url_for('warehouse_detail', warehouse_id=s.warehouse_id) }}">{{ s.warehouse_name }}</a>
+            {% else %}
+              {{ s.warehouse_name }}
+            {% endif %}
+          </td>
+          <td>{{ s.location }}</td>
+          <td>{{ s.quantity }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4">No stock in any warehouse.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="box">
+  <h2>Movement History</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>S.No.</th>
+        <th>Type</th>
+        <th>From</th>
+        <th>To</th>
+        <th>Quantity</th>
+        <th>Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in movement_rows %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ m.movement_type }}</td>
+          <td>{{ m.from_warehouse or "-" }}</td>
+          <td>{{ m.to_warehouse or "-" }}</td>
+          <td>{{ m.quantity }}</td>
+          <td>{{ m.created_at }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6">No movements recorded for this product.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

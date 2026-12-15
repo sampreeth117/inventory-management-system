@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
+{% if session.get('role') in ['admin', 'manager'] %}
 <div class="box">
   <h2>Add Product</h2>
   <form method="POST" action="{{ url_for('products') }}">
@@ -15,26 +16,53 @@
     <button type="submit">Add</button>
   </form>
 </div>
+{% endif %}
 
 <div class="box">
-  <h2>Products</h2>
+  <div class="box-header">
+    <h2>Products</h2>
+    {% if session.get('role') == 'admin' %}
+      {% if show_archived %}
+        <a href="{{ url_for('products') }}" class="btn-link btn-secondary btn-sm">Hide Archived</a>
+      {% else %}
+        <a href="{{ url_for('products', archived=1) }}" class="btn-link btn-secondary btn-sm">Show Archived</a>
+      {% endif %}
+    {% endif %}
+  </div>
   <table>
     <thead>
       <tr>
-        <th>ID</th>
+        <th>S.No.</th>
         <th>Name</th>
         <th>Category</th>
+        {% if session.get('role') == 'admin' %}
+          <th>Status</th>
+          <th>Actions</th>
+        {% endif %}
       </tr>
     </thead>
     <tbody>
       {% for p in products %}
         <tr>
-          <td>{{ p.id }}</td>
-          <td>{{ p.name }}</td>
+          <td>{{ loop.index }}</td>
+          <td><a href="{{ url_for('product_detail', product_id=p.id) }}">{{ p.name }}</a></td>
           <td>{{ p.category }}</td>
+          {% if session.get('role') == 'admin' %}
+            <td>{{ "Archived" if p.is_archived else "Active" }}</td>
+            <td>
+              <div class="actions">
+                <form class="inline-form" method="POST" action="{{ url_for('archive_product', product_id=p.id) }}">
+                  <button type="submit" class="btn-secondary btn-sm">{{ "Unarchive" if p.is_archived else "Archive" }}</button>
+                </form>
+                <form class="inline-form" method="POST" action="{{ url_for('delete_product', product_id=p.id) }}" onsubmit="return confirm('Delete this product permanently?');">
+                  <button type="submit" class="btn-danger btn-sm">Delete</button>
+                </form>
+              </div>
+            </td>
+          {% endif %}
         </tr>
       {% else %}
-        <tr><td colspan="3">No products yet.</td></tr>
+        <tr><td colspan="5">No products yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

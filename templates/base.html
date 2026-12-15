@@ -9,11 +9,19 @@
   <header>
     <nav>
       <strong>Inventory Management System</strong>
-      <div>
-        <a href="{{ url_for('dashboard') }}">Home</a>
-        <a href="{{ url_for('movements') }}">Stock Flow</a>
-        <a href="{{ url_for('products') }}">Products</a>
-        <a href="{{ url_for('warehouses') }}">Warehouses</a>
+      <div class="nav-right">
+        {% if session.get('user_id') %}
+          <a href="{{ url_for('dashboard') }}">Home</a>
+          <a href="{{ url_for('movements') }}">Stock Flow</a>
+          <a href="{{ url_for('products') }}">Products</a>
+          {% if session.get('role') != 'representative' %}
+            <a href="{{ url_for('warehouses') }}">Warehouses</a>
+          {% endif %}
+          <span class="user-tag">{{ session.get('username') }} ({{ session.get('role') }})</span>
+          <a href="{{ url_for('logout') }}">Logout</a>
+        {% else %}
+          <a href="{{ url_for('login') }}">Login</a>
+        {% endif %}
       </div>
     </nav>
   </header>

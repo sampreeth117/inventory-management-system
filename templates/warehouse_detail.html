@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block content %}
+<p><a href="{{ url_for('warehouses') }}">&larr; Back to Warehouses</a></p>
+
+<div class="box">
+  <div class="box-header">
+    <h2>{{ warehouse.name }}</h2>
+    <span class="muted">Location: {{ warehouse.location }} | Total Units: {{ total_units }} | Status: {{ "Archived" if warehouse.is_archived else "Active" }}</span>
+  </div>
+
+  <h3>Edit Warehouse</h3>
+  <form method="POST" action="{{ url_for('warehouse_detail', warehouse_id=warehouse.id) }}">
+    <div class="field">
+      <label for="name">Warehouse Name</label>
+      <input type="text" id="name" name="name" value="{{ warehouse.name }}" required>
+    </div>
+    <div class="field">
+      <label for="location">Location</label>
+      <input type="text" id="location" name="location" value="{{ warehouse.location }}" required>
+    </div>
+    <button type="submit">Save Changes</button>
+  </form>
+
+  {% if session.get('role') == 'admin' %}
+    <div class="actions" style="margin-top: 14px;">
+      <form class="inline-form" method="POST" action="{{ url_for('archive_warehouse', warehouse_id=warehouse.id) }}">
+        <button type="submit" class="btn-secondary">{{ "Unarchive Warehouse" if warehouse.is_archived else "Archive Warehouse" }}</button>
+      </form>
+      <form class="inline-form" method="POST" action="{{ url_for('delete_warehouse', warehouse_id=warehouse.id) }}" onsubmit="return confirm('Delete this warehouse permanently?');">
+        <button type="submit" class="btn-danger">Delete Warehouse</button>
+      </form>
+    </div>
+  {% endif %}
+</div>
+
+<div class="box">
+  <h2>Products in {{ warehouse.name }}</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>S.No.</th>
+        <th>Product</th>
+        <th>Category</th>
+        <th>Quantity</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in stock_rows %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td><a href="{{ url_for('product_detail', product_id=s.product_id) }}">{{ s.product_name }}</a></td>
+          <td>{{ s.category }}</td>
+          <td>{{ s.quantity }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4">No products stored in this warehouse.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="box">
+  <h2>Movement History</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>S.No.</th>
+        <th>Type</th>
+        <th>Product</th>
+        <th>From</th>
+        <th>To</th>
+        <th>Quantity</th>
+        <th>Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in movement_rows %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ m.movement_type }}</td>
+          <td>{{ m.product_name }}</td>
+          <td>{{ m.from_warehouse or "-" }}</td>
+          <td>{{ m.to_warehouse or "-" }}</td>
+          <td>{{ m.quantity }}</td>
+          <td>{{ m.created_at }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7">No movements involving this warehouse.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

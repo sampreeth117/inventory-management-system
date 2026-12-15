@@ -53,30 +53,58 @@
 </div>
 
 <div class="box">
-  <h2>Movement History</h2>
+  <div class="box-header">
+    <h2>Movement History</h2>
+    {% if session.get('role') == 'admin' %}
+      {% if show_archived %}
+        <a href="{{ url_for('movements') }}" class="btn-link btn-secondary btn-sm">Hide Archived</a>
+      {% else %}
+        <a href="{{ url_for('movements', archived=1) }}" class="btn-link btn-secondary btn-sm">Show Archived</a>
+      {% endif %}
+    {% endif %}
+  </div>
   <table>
     <thead>
       <tr>
+        <th>S.No.</th>
         <th>Type</th>
         <th>Product</th>
         <th>From</th>
         <th>To</th>
         <th>Quantity</th>
         <th>Date</th>
+        {% if session.get('role') == 'admin' %}
+          <th>Status</th>
+          <th>Actions</th>
+        {% endif %}
       </tr>
     </thead>
     <tbody>
       {% for m in movements %}
         <tr>
+          <td>{{ loop.index }}</td>
           <td>{{ m.movement_type }}</td>
           <td>{{ m.product_name }}</td>
           <td>{{ m.from_warehouse or "-" }}</td>
           <td>{{ m.to_warehouse or "-" }}</td>
           <td>{{ m.quantity }}</td>
           <td>{{ m.created_at }}</td>
+          {% if session.get('role') == 'admin' %}
+            <td>{{ "Archived" if m.is_archived else "Active" }}</td>
+            <td>
+              <div class="actions">
+                <form class="inline-form" method="POST" action="{{ url_for('archive_movement', movement_id=m.id) }}">
+                  <button type="submit" class="btn-secondary btn-sm">{{ "Unarchive" if m.is_archived else "Archive" }}</button>
+                </form>
+                <form class="inline-form" method="POST" action="{{ url_for('delete_movement', movement_id=m.id) }}" onsubmit="return confirm('Delete this movement record?');">
+                  <button type="submit" class="btn-danger btn-sm">Delete</button>
+                </form>
+              </div>
+            </td>
+          {% endif %}
         </tr>
       {% else %}
-        <tr><td colspan="6">No movements yet.</td></tr>
+        <tr><td colspan="9">No movements yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>
