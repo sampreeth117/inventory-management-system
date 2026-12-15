@@ -178,3 +178,12 @@ button:hover, .btn-link:hover {
   color: #666;
   font-size: 13px;
 }
+
+.low-stock {
+  color: #c82333;
+  font-weight: bold;
+}
+
+.filter-bar {
+  margin-bottom: 10px;
+}

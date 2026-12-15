@@ -15,6 +15,8 @@ PRODUCT_CATEGORIES = [
     "Other",
 ]
 
+LOW_STOCK_THRESHOLD = 10
+
 init_db()
 
 
@@ -124,7 +126,12 @@ def dashboard():
     """).fetchall()
     conn.close()
 
-    return render_template("dashboard.html", stock_list=stock_list, recent_movements=recent_movements)
+    return render_template(
+        "dashboard.html",
+        stock_list=stock_list,
+        recent_movements=recent_movements,
+        low_stock_threshold=LOW_STOCK_THRESHOLD,
+    )
 
 
 # --- PRODUCTS ---
@@ -161,15 +168,28 @@ def products():
 
     show_archived = request.args.get("archived") == "1" and session.get("role") == "admin"
     archived_flag = 1 if show_archived else 0
-    items = conn.execute(
-        "SELECT * FROM products WHERE is_archived = ? ORDER BY name", (archived_flag,)
-    ).fetchall()
+    query = request.args.get("q", "").strip()
+    category_filter = request.args.get("category", "").strip()
+
+    sql = "SELECT * FROM products WHERE is_archived = ?"
+    params = [archived_flag]
+    if query:
+        sql += " AND LOWER(name) LIKE LOWER(?)"
+        params.append(f"%{query}%")
+    if category_filter in PRODUCT_CATEGORIES:
+        sql += " AND category = ?"
+        params.append(category_filter)
+    sql += " ORDER BY name"
+
+    items = conn.execute(sql, params).fetchall()
     conn.close()
     return render_template(
         "products.html",
         products=items,
         show_archived=show_archived,
         categories=PRODUCT_CATEGORIES,
+        query=query,
+        category_filter=category_filter,
     )
 
 
@@ -240,6 +260,7 @@ def product_detail(product_id):
         movement_rows=movement_rows,
         total_qty=total_qty,
         categories=PRODUCT_CATEGORIES,
+        low_stock_threshold=LOW_STOCK_THRESHOLD,
     )
 
 
@@ -365,6 +386,7 @@ def warehouse_detail(warehouse_id):
         stock_rows=stock_rows,
         movement_rows=movement_rows,
         total_units=total_units,
+        low_stock_threshold=LOW_STOCK_THRESHOLD,
     )
 
 
@@ -491,11 +513,13 @@ def movements():
 
     show_archived = request.args.get("archived") == "1" and session.get("role") == "admin"
     archived_flag = 1 if show_archived else 0
+    query = request.args.get("q", "").strip()
+    type_filter = request.args.get("type", "").strip().upper()
 
     products_list = conn.execute("SELECT * FROM products WHERE is_archived = 0 ORDER BY name").fetchall()
     warehouses_list = conn.execute("SELECT * FROM warehouses WHERE is_archived = 0 ORDER BY name").fetchall()
 
-    history = conn.execute("""
+    sql = """
         SELECT m.id, m.movement_type, m.quantity, m.is_archived, m.created_at,
                p.name AS product_name,
                fw.name AS from_warehouse,
@@ -505,8 +529,18 @@ def movements():
         LEFT JOIN warehouses fw ON fw.id = m.from_warehouse_id
         LEFT JOIN warehouses tw ON tw.id = m.to_warehouse_id
         WHERE m.is_archived = ?
-        ORDER BY m.id DESC
-    """, (archived_flag,)).fetchall()
+    """
+    params = [archived_flag]
+    if type_filter in ("IN", "OUT", "TRANSFER"):
+        sql += " AND m.movement_type = ?"
+        params.append(type_filter)
+    if query:
+        like = f"%{query}%"
+        sql += " AND (LOWER(p.name) LIKE LOWER(?) OR LOWER(COALESCE(fw.name, '')) LIKE LOWER(?) OR LOWER(COALESCE(tw.name, '')) LIKE LOWER(?))"
+        params.extend([like, like, like])
+    sql += " ORDER BY m.id DESC"
+
+    history = conn.execute(sql, params).fetchall()
     conn.close()
 
     return render_template(
@@ -515,6 +549,8 @@ def movements():
         warehouses=warehouses_list,
         movements=history,
         show_archived=show_archived,
+        query=query,
+        type_filter=type_filter,
     )
 
 

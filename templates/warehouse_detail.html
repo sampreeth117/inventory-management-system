@@ -51,7 +51,13 @@
           <td>{{ loop.index }}</td>
           <td><a href="{{ url_for('product_detail', product_id=s.product_id) }}">{{ s.product_name }}</a></td>
           <td>{{ s.category }}</td>
-          <td>{{ s.quantity }}</td>
+          <td>
+            {% if s.quantity <= low_stock_threshold %}
+              <span class="low-stock">{{ s.quantity }} (Low)</span>
+            {% else %}
+              {{ s.quantity }}
+            {% endif %}
+          </td>
         </tr>
       {% else %}
         <tr><td colspan="4">No products stored in this warehouse.</td></tr>

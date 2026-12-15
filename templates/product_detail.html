@@ -63,7 +63,13 @@
             {% endif %}
           </td>
           <td>{{ s.location }}</td>
-          <td>{{ s.quantity }}</td>
+          <td>
+            {% if s.quantity <= low_stock_threshold %}
+              <span class="low-stock">{{ s.quantity }} (Low)</span>
+            {% else %}
+              {{ s.quantity }}
+            {% endif %}
+          </td>
         </tr>
       {% else %}
         <tr><td colspan="4">No stock in any warehouse.</td></tr>

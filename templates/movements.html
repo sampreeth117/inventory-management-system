@@ -63,6 +63,22 @@
       {% endif %}
     {% endif %}
   </div>
+  <form method="GET" action="{{ url_for('movements') }}" class="filter-bar">
+    {% if show_archived %}
+      <input type="hidden" name="archived" value="1">
+    {% endif %}
+    <input type="text" name="q" value="{{ query }}" placeholder="Search product or warehouse...">
+    <select name="type">
+      <option value="">All Types</option>
+      <option value="TRANSFER" {% if type_filter == 'TRANSFER' %}selected{% endif %}>TRANSFER</option>
+      <option value="IN" {% if type_filter == 'IN' %}selected{% endif %}>IN</option>
+      <option value="OUT" {% if type_filter == 'OUT' %}selected{% endif %}>OUT</option>
+    </select>
+    <button type="submit" class="btn-sm">Filter</button>
+    {% if query or type_filter %}
+      <a href="{{ url_for('movements', archived=1 if show_archived else None) }}" class="btn-link btn-secondary btn-sm">Clear</a>
+    {% endif %}
+  </form>
   <table>
     <thead>
       <tr>
