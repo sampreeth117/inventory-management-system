@@ -1,151 +1,84 @@
 {% extends "base.html" %}
-{% block title %}Stock Flow — InventoryFlow{% endblock %}
 
 {% block content %}
-<div class="page-header">
-  <div>
-    <h1>Real-Time Stock Flow</h1>
-    <p class="page-subtitle">Transfer stock between warehouses, receive shipments, or dispatch orders</p>
-  </div>
-</div>
-
-<div class="card mb-4">
-  <div class="card-title">Record Stock Movement</div>
-  <form action="{{ url_for('record_movement') }}" method="POST" class="form-grid" id="movement-form">
-    <div class="form-group">
-      <label for="movement_type">Movement Type</label>
-      <select id="movement_type" name="movement_type" required>
-        <option value="TRANSFER">TRANSFER (Warehouse &rarr; Warehouse)</option>
-        <option value="IN">STOCK IN (Receive to Warehouse)</option>
-        <option value="OUT">STOCK OUT (Dispatch from Warehouse)</option>
+<div class="box">
+  <h2>Move / Update Stock</h2>
+  <form method="POST" action="{{ url_for('movements') }}">
+    <div class="field">
+      <label for="movement_type">Type</label>
+      <select id="movement_type" name="movement_type">
+        <option value="TRANSFER">TRANSFER</option>
+        <option value="IN">IN (Add)</option>
+        <option value="OUT">OUT (Remove)</option>
       </select>
     </div>
 
-    <div class="form-group">
+    <div class="field">
       <label for="product_id">Product</label>
       <select id="product_id" name="product_id" required>
-        <option value="">Select product...</option>
+        <option value="">-- Select --</option>
         {% for p in products %}
-          <option value="{{ p.id }}">{{ p.sku }} — {{ p.name }}</option>
+          <option value="{{ p.id }}">{{ p.name }}</option>
         {% endfor %}
       </select>
     </div>
 
-    <div class="form-group" id="from-group">
+    <div class="field">
       <label for="from_warehouse_id">From Warehouse</label>
       <select id="from_warehouse_id" name="from_warehouse_id">
-        <option value="">Select source...</option>
+        <option value="">-- None --</option>
         {% for w in warehouses %}
           <option value="{{ w.id }}">{{ w.name }}</option>
         {% endfor %}
       </select>
-      <div class="stock-hint" id="available-stock-hint"></div>
     </div>
 
-    <div class="form-group" id="to-group">
+    <div class="field">
       <label for="to_warehouse_id">To Warehouse</label>
       <select id="to_warehouse_id" name="to_warehouse_id">
-        <option value="">Select destination...</option>
+        <option value="">-- None --</option>
         {% for w in warehouses %}
           <option value="{{ w.id }}">{{ w.name }}</option>
         {% endfor %}
       </select>
     </div>
 
-    <div class="form-group">
+    <div class="field">
       <label for="quantity">Quantity</label>
-      <input type="number" id="quantity" name="quantity" min="1" value="1" required />
+      <input type="number" id="quantity" name="quantity" min="1" value="1" required>
     </div>
 
-    <div class="form-group">
-      <label for="note">Note (Optional)</label>
-      <input type="text" id="note" name="note" placeholder="e.g. Order #1042" />
-    </div>
-
-    <button type="submit" class="btn btn-primary">Execute Movement</button>
+    <button type="submit">Submit</button>
   </form>
 </div>
 
-<div class="card">
-  <div class="card-title" style="flex-wrap: wrap; gap: 0.75rem;">
-    <span>Movement History ({{ movements|length }})</span>
-    <div style="display: flex; gap: 0.4rem;">
-      <a href="{{ url_for('movements') }}" class="badge {% if not type_filter %}badge-transfer{% else %}badge-neutral{% endif %}">ALL</a>
-      <a href="{{ url_for('movements', type='TRANSFER') }}" class="badge {% if type_filter == 'TRANSFER' %}badge-transfer{% else %}badge-neutral{% endif %}">TRANSFER</a>
-      <a href="{{ url_for('movements', type='IN') }}" class="badge {% if type_filter == 'IN' %}badge-in{% else %}badge-neutral{% endif %}">IN</a>
-      <a href="{{ url_for('movements', type='OUT') }}" class="badge {% if type_filter == 'OUT' %}badge-out{% else %}badge-neutral{% endif %}">OUT</a>
-    </div>
-  </div>
-
-  {% if movements %}
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Type</th>
-            <th>Product</th>
-            <th>From Warehouse</th>
-            <th>To Warehouse</th>
-            <th>Qty</th>
-            <th>Note</th>
-            <th>Timestamp</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for m in movements %}
-            <tr>
-              <td><span class="badge badge-{{ m.movement_type|lower }}">{{ m.movement_type }}</span></td>
-              <td><span class="mono">{{ m.sku }}</span> &middot; {{ m.product_name }}</td>
-              <td>{{ m.from_warehouse or "—" }}</td>
-              <td>{{ m.to_warehouse or "—" }}</td>
-              <td class="mono">{{ m.quantity }}</td>
-              <td style="color: var(--text-muted);">{{ m.note or "—" }}</td>
-              <td class="mono" style="font-size: 0.78rem; color: var(--text-muted);">{{ m.created_at }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <p class="empty-state">No movements recorded for this filter.</p>
-  {% endif %}
+<div class="box">
+  <h2>Movement History</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Product</th>
+        <th>From</th>
+        <th>To</th>
+        <th>Quantity</th>
+        <th>Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in movements %}
+        <tr>
+          <td>{{ m.movement_type }}</td>
+          <td>{{ m.product_name }}</td>
+          <td>{{ m.from_warehouse or "-" }}</td>
+          <td>{{ m.to_warehouse or "-" }}</td>
+          <td>{{ m.quantity }}</td>
+          <td>{{ m.created_at }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6">No movements yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
-
-<script>
-  const typeSelect = document.getElementById("movement_type");
-  const productSelect = document.getElementById("product_id");
-  const fromSelect = document.getElementById("from_warehouse_id");
-  const fromGroup = document.getElementById("from-group");
-  const toGroup = document.getElementById("to-group");
-  const hint = document.getElementById("available-stock-hint");
-
-  function syncFields() {
-    const mode = typeSelect.value;
-    fromGroup.style.display = mode === "IN" ? "none" : "flex";
-    toGroup.style.display = mode === "OUT" ? "none" : "flex";
-    refreshStockHint();
-  }
-
-  async function refreshStockHint() {
-    const mode = typeSelect.value;
-    const pid = productSelect.value;
-    const wid = fromSelect.value;
-    if (mode === "IN" || !pid || !wid) {
-      hint.textContent = "";
-      return;
-    }
-    try {
-      const res = await fetch(`/api/stock/${pid}/${wid}`);
-      const data = await res.json();
-      hint.textContent = `Available in source: ${data.quantity} unit(s)`;
-    } catch {
-      hint.textContent = "";
-    }
-  }
-
-  typeSelect.addEventListener("change", syncFields);
-  productSelect.addEventListener("change", refreshStockHint);
-  fromSelect.addEventListener("change", refreshStockHint);
-  syncFields();
-</script>
 {% endblock %}

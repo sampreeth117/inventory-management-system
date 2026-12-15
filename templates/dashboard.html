@@ -1,127 +1,59 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — InventoryFlow{% endblock %}
 
 {% block content %}
-<div class="page-header">
-  <div>
-    <h1>Inventory Dashboard</h1>
-    <p class="page-subtitle">Real-time stock overview across all warehouses</p>
-  </div>
-  <a href="{{ url_for('movements') }}" class="btn btn-primary">+ Record Stock Flow</a>
+<div class="box">
+  <h2>Current Stock</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Product</th>
+        <th>Category</th>
+        <th>Warehouse</th>
+        <th>Quantity</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in stock_list %}
+        <tr>
+          <td>{{ item.product_name }}</td>
+          <td>{{ item.category }}</td>
+          <td>{{ item.warehouse_name }}</td>
+          <td>{{ item.quantity }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4">No stock available.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 
-<div class="kpi-grid">
-  <div class="card">
-    <div class="kpi-label">Total Products</div>
-    <div class="kpi-value">{{ stats.total_products }}</div>
-  </div>
-  <div class="card">
-    <div class="kpi-label">Active Warehouses</div>
-    <div class="kpi-value">{{ stats.total_warehouses }}</div>
-  </div>
-  <div class="card">
-    <div class="kpi-label">Total Stock Units</div>
-    <div class="kpi-value">{{ stats.total_units }}</div>
-  </div>
-  <div class="card">
-    <div class="kpi-label">Inventory Value</div>
-    <div class="kpi-value">${{ "%.2f"|format(stats.total_value) }}</div>
-  </div>
-</div>
-
-<div class="grid-2">
-  <div class="card">
-    <div class="card-title">
-      <span>Warehouse Capacity</span>
-      <a href="{{ url_for('warehouses') }}" style="font-size: 0.82rem;">Manage &rarr;</a>
-    </div>
-    {% for wh in warehouse_summary %}
-      {% set pct = ((wh.total_units / wh.capacity) * 100) if wh.capacity > 0 else 0 %}
-      <div style="margin-bottom: 1rem;">
-        <div style="display: flex; justify-content: space-between; font-size: 0.88rem;">
-          <strong>{{ wh.name }}</strong>
-          <span class="mono">{{ wh.total_units }} / {{ wh.capacity }} units</span>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill" style="width: {{ [pct, 100]|min }}%;"></div>
-        </div>
-        <div style="font-size: 0.78rem; color: var(--text-muted);">
-          {{ wh.location }} &middot; {{ wh.sku_count }} active SKU(s)
-        </div>
-      </div>
-    {% endfor %}
-  </div>
-
-  <div class="card">
-    <div class="card-title">
-      <span>Low Stock Alerts</span>
-      <span class="badge badge-warn">{{ low_stock_items|length }} item(s)</span>
-    </div>
-    {% if low_stock_items %}
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>SKU</th>
-              <th>Product</th>
-              <th>In Stock</th>
-              <th>Reorder At</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for item in low_stock_items %}
-              <tr>
-                <td class="mono">{{ item.sku }}</td>
-                <td>{{ item.name }}</td>
-                <td><span class="badge badge-out">{{ item.total_qty }}</span></td>
-                <td class="mono">{{ item.reorder_level }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <p class="empty-state">All products are above their reorder thresholds.</p>
-    {% endif %}
-  </div>
-</div>
-
-<div class="card">
-  <div class="card-title">
-    <span>Recent Stock Movements</span>
-    <a href="{{ url_for('movements') }}" style="font-size: 0.82rem;">View All &rarr;</a>
-  </div>
-  {% if recent_movements %}
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Type</th>
-            <th>Product</th>
-            <th>From</th>
-            <th>To</th>
-            <th>Qty</th>
-            <th>Note</th>
-            <th>Timestamp</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for m in recent_movements %}
-            <tr>
-              <td><span class="badge badge-{{ m.movement_type|lower }}">{{ m.movement_type }}</span></td>
-              <td><span class="mono">{{ m.sku }}</span> &middot; {{ m.product_name }}</td>
-              <td>{{ m.from_warehouse or "—" }}</td>
-              <td>{{ m.to_warehouse or "—" }}</td>
-              <td class="mono">{{ m.quantity }}</td>
-              <td style="color: var(--text-muted);">{{ m.note or "—" }}</td>
-              <td class="mono" style="font-size: 0.78rem; color: var(--text-muted);">{{ m.created_at }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <p class="empty-state">No stock movements recorded yet.</p>
-  {% endif %}
+<div class="box">
+  <h2>Recent Movements</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Product</th>
+        <th>From</th>
+        <th>To</th>
+        <th>Quantity</th>
+        <th>Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in recent_movements %}
+        <tr>
+          <td>{{ m.movement_type }}</td>
+          <td>{{ m.product_name }}</td>
+          <td>{{ m.from_warehouse or "-" }}</td>
+          <td>{{ m.to_warehouse or "-" }}</td>
+          <td>{{ m.quantity }}</td>
+          <td>{{ m.created_at }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6">No movements yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% endblock %}
