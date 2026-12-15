@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Warehouses — InventoryFlow{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Warehouses</h1>
+    <p class="page-subtitle">Monitor storage capacity and inventory held at each facility</p>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-title">Add New Warehouse</div>
+  <form action="{{ url_for('add_warehouse') }}" method="POST" class="form-grid">
+    <div class="form-group">
+      <label for="name">Warehouse Name</label>
+      <input type="text" id="name" name="name" placeholder="e.g. East Distribution" required />
+    </div>
+    <div class="form-group">
+      <label for="location">Location</label>
+      <input type="text" id="location" name="location" placeholder="e.g. Kolkata, WB" required />
+    </div>
+    <div class="form-group">
+      <label for="capacity">Capacity (Units)</label>
+      <input type="number" min="1" id="capacity" name="capacity" value="1500" required />
+    </div>
+    <button type="submit" class="btn btn-primary">Add Warehouse</button>
+  </form>
+</div>
+
+<div class="grid-2">
+  {% for wh in warehouses %}
+    {% set pct = ((wh.total_units / wh.capacity) * 100) if wh.capacity > 0 else 0 %}
+    <div class="card">
+      <div class="card-title">
+        <div>
+          <strong>{{ wh.name }}</strong>
+          <div style="font-size: 0.82rem; color: var(--text-muted); font-weight: 400;">
+            {{ wh.location }}
+          </div>
+        </div>
+        <form action="{{ url_for('delete_warehouse', warehouse_id=wh.id) }}" method="POST"
+              onsubmit="return confirm('Delete {{ wh.name }}?');">
+          <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; font-size: 0.85rem;">
+        <span>Utilization</span>
+        <span class="mono">{{ wh.total_units }} / {{ wh.capacity }} ({{ "%.0f"|format(pct) }}%)</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" style="width: {{ [pct, 100]|min }}%;"></div>
+      </div>
+
+      <div style="margin-top: 1rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+          Stored Products ({{ wh.sku_count }})
+        </div>
+        {% set items = stock_by_warehouse.get(wh.id, []) %}
+        {% if items %}
+          <div class="pill-list">
+            {% for item in items %}
+              <span class="badge badge-neutral">{{ item.product_name }}: {{ item.quantity }}</span>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="empty-state" style="padding: 0.25rem 0;">Warehouse is currently empty.</p>
+        {% endif %}
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}
