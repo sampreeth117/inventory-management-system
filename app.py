@@ -6,6 +6,15 @@ from database import get_connection, init_db
 app = Flask(__name__)
 app.secret_key = "simple-inventory-secret"
 
+PRODUCT_CATEGORIES = [
+    "Electronics",
+    "Hardware",
+    "Office",
+    "Supplies",
+    "Packaging",
+    "Other",
+]
+
 init_db()
 
 
@@ -40,7 +49,7 @@ def update_stock(cur, product_id, warehouse_id, change):
     current = row["quantity"] if row else 0
     new_qty = current + change
     if new_qty < 0:
-        return False
+        return False, current
 
     if row:
         cur.execute(
@@ -52,7 +61,7 @@ def update_stock(cur, product_id, warehouse_id, change):
             "INSERT INTO stock (product_id, warehouse_id, quantity) VALUES (?, ?, ?)",
             (product_id, warehouse_id, new_qty),
         )
-    return True
+    return True, new_qty
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -60,6 +69,10 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        if not username or not password:
+            flash("Username and password are required.")
+            return render_template("login.html")
+
         conn = get_connection()
         user = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         conn.close()
@@ -128,23 +141,36 @@ def products():
 
         name = request.form.get("name", "").strip()
         category = request.form.get("category", "").strip()
-        if name and category:
-            try:
+
+        if not name or len(name) > 100:
+            flash("Product name is required (max 100 characters).")
+        elif category not in PRODUCT_CATEGORIES:
+            flash("Please select a valid category from the dropdown.")
+        else:
+            existing = conn.execute(
+                "SELECT id FROM products WHERE LOWER(name) = LOWER(?)", (name,)
+            ).fetchone()
+            if existing:
+                flash("A product with that name already exists.")
+            else:
                 conn.execute("INSERT INTO products (name, category) VALUES (?, ?)", (name, category))
                 conn.commit()
                 flash("Product added.")
-            except Exception:
-                flash("Product already exists.")
         conn.close()
         return redirect(url_for("products"))
 
     show_archived = request.args.get("archived") == "1" and session.get("role") == "admin"
-    if show_archived:
-        items = conn.execute("SELECT * FROM products ORDER BY is_archived, name").fetchall()
-    else:
-        items = conn.execute("SELECT * FROM products WHERE is_archived = 0 ORDER BY name").fetchall()
+    archived_flag = 1 if show_archived else 0
+    items = conn.execute(
+        "SELECT * FROM products WHERE is_archived = ? ORDER BY name", (archived_flag,)
+    ).fetchall()
     conn.close()
-    return render_template("products.html", products=items, show_archived=show_archived)
+    return render_template(
+        "products.html",
+        products=items,
+        show_archived=show_archived,
+        categories=PRODUCT_CATEGORIES,
+    )
 
 
 @app.route("/products/<int:product_id>", methods=["GET", "POST"])
@@ -165,16 +191,25 @@ def product_detail(product_id):
 
         name = request.form.get("name", "").strip()
         category = request.form.get("category", "").strip()
-        if name and category:
-            try:
+
+        if not name or len(name) > 100:
+            flash("Product name is required (max 100 characters).")
+        elif category not in PRODUCT_CATEGORIES:
+            flash("Please select a valid category from the dropdown.")
+        else:
+            duplicate = conn.execute(
+                "SELECT id FROM products WHERE LOWER(name) = LOWER(?) AND id != ?",
+                (name, product_id),
+            ).fetchone()
+            if duplicate:
+                flash("Another product with that name already exists.")
+            else:
                 conn.execute(
                     "UPDATE products SET name = ?, category = ? WHERE id = ?",
                     (name, category, product_id),
                 )
                 conn.commit()
                 flash("Product updated.")
-            except Exception:
-                flash("A product with that name already exists.")
         conn.close()
         return redirect(url_for("product_detail", product_id=product_id))
 
@@ -204,6 +239,7 @@ def product_detail(product_id):
         stock_rows=stock_rows,
         movement_rows=movement_rows,
         total_qty=total_qty,
+        categories=PRODUCT_CATEGORIES,
     )
 
 
@@ -243,21 +279,27 @@ def warehouses():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         location = request.form.get("location", "").strip()
-        if name and location:
-            try:
+
+        if not name or len(name) > 100 or not location or len(location) > 100:
+            flash("Warehouse name and location are required (max 100 characters).")
+        else:
+            existing = conn.execute(
+                "SELECT id FROM warehouses WHERE LOWER(name) = LOWER(?)", (name,)
+            ).fetchone()
+            if existing:
+                flash("A warehouse with that name already exists.")
+            else:
                 conn.execute("INSERT INTO warehouses (name, location) VALUES (?, ?)", (name, location))
                 conn.commit()
                 flash("Warehouse added.")
-            except Exception:
-                flash("Warehouse already exists.")
         conn.close()
         return redirect(url_for("warehouses"))
 
     show_archived = request.args.get("archived") == "1" and session.get("role") == "admin"
-    if show_archived:
-        items = conn.execute("SELECT * FROM warehouses ORDER BY is_archived, name").fetchall()
-    else:
-        items = conn.execute("SELECT * FROM warehouses WHERE is_archived = 0 ORDER BY name").fetchall()
+    archived_flag = 1 if show_archived else 0
+    items = conn.execute(
+        "SELECT * FROM warehouses WHERE is_archived = ? ORDER BY name", (archived_flag,)
+    ).fetchall()
     conn.close()
     return render_template("warehouses.html", warehouses=items, show_archived=show_archived)
 
@@ -275,16 +317,23 @@ def warehouse_detail(warehouse_id):
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         location = request.form.get("location", "").strip()
-        if name and location:
-            try:
+
+        if not name or len(name) > 100 or not location or len(location) > 100:
+            flash("Warehouse name and location are required (max 100 characters).")
+        else:
+            duplicate = conn.execute(
+                "SELECT id FROM warehouses WHERE LOWER(name) = LOWER(?) AND id != ?",
+                (name, warehouse_id),
+            ).fetchone()
+            if duplicate:
+                flash("Another warehouse with that name already exists.")
+            else:
                 conn.execute(
                     "UPDATE warehouses SET name = ?, location = ? WHERE id = ?",
                     (name, location, warehouse_id),
                 )
                 conn.commit()
                 flash("Warehouse updated.")
-            except Exception:
-                flash("A warehouse with that name already exists.")
         conn.close()
         return redirect(url_for("warehouse_detail", warehouse_id=warehouse_id))
 
@@ -352,58 +401,101 @@ def delete_warehouse(warehouse_id):
 def movements():
     conn = get_connection()
     if request.method == "POST":
-        movement_type = request.form.get("movement_type", "")
+        movement_type = request.form.get("movement_type", "").strip().upper()
         product_id = request.form.get("product_id", type=int)
         from_id = request.form.get("from_warehouse_id", type=int)
         to_id = request.form.get("to_warehouse_id", type=int)
         quantity = request.form.get("quantity", type=int)
 
+        if movement_type not in ("IN", "OUT", "TRANSFER"):
+            flash("Invalid movement type.")
+            conn.close()
+            return redirect(url_for("movements"))
+
         if not product_id or not quantity or quantity <= 0:
-            flash("Please select a product and enter a valid quantity.")
+            flash("Please select a product and enter a quantity greater than 0.")
+            conn.close()
+            return redirect(url_for("movements"))
+
+        # Validate product is active
+        prod = conn.execute(
+            "SELECT id FROM products WHERE id = ? AND is_archived = 0", (product_id,)
+        ).fetchone()
+        if not prod:
+            flash("Selected product does not exist or is archived.")
             conn.close()
             return redirect(url_for("movements"))
 
         cur = conn.cursor()
-        if movement_type == "IN" and to_id:
-            update_stock(cur, product_id, to_id, quantity)
-            cur.execute(
-                "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, NULL, ?, ?, 'IN')",
-                (product_id, to_id, quantity),
-            )
-            conn.commit()
-            flash("Stock added.")
-        elif movement_type == "OUT" and from_id:
-            if update_stock(cur, product_id, from_id, -quantity):
-                cur.execute(
-                    "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, NULL, ?, 'OUT')",
-                    (product_id, from_id, quantity),
-                )
-                conn.commit()
-                flash("Stock removed.")
+
+        if movement_type == "IN":
+            wh_to = conn.execute(
+                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (to_id,)
+            ).fetchone() if to_id else None
+            if not wh_to:
+                flash("Please select a valid destination warehouse for Stock IN.")
             else:
-                flash("Not enough stock in source warehouse.")
-        elif movement_type == "TRANSFER" and from_id and to_id and from_id != to_id:
-            if update_stock(cur, product_id, from_id, -quantity):
                 update_stock(cur, product_id, to_id, quantity)
                 cur.execute(
-                    "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, ?, ?, 'TRANSFER')",
-                    (product_id, from_id, to_id, quantity),
+                    "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, NULL, ?, ?, 'IN')",
+                    (product_id, to_id, quantity),
                 )
                 conn.commit()
-                flash("Stock transferred.")
+                flash("Stock added.")
+
+        elif movement_type == "OUT":
+            wh_from = conn.execute(
+                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (from_id,)
+            ).fetchone() if from_id else None
+            if not wh_from:
+                flash("Please select a valid source warehouse for Stock OUT.")
             else:
-                flash("Not enough stock in source warehouse.")
-        else:
-            flash("Please check your warehouse selection.")
+                ok, available = update_stock(cur, product_id, from_id, -quantity)
+                if ok:
+                    cur.execute(
+                        "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, NULL, ?, 'OUT')",
+                        (product_id, from_id, quantity),
+                    )
+                    conn.commit()
+                    flash("Stock removed.")
+                else:
+                    flash(f"Not enough stock in source warehouse (available: {available}).")
+
+        elif movement_type == "TRANSFER":
+            wh_from = conn.execute(
+                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (from_id,)
+            ).fetchone() if from_id else None
+            wh_to = conn.execute(
+                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (to_id,)
+            ).fetchone() if to_id else None
+
+            if not wh_from or not wh_to:
+                flash("Both source and destination warehouses are required for a transfer.")
+            elif from_id == to_id:
+                flash("Source and destination warehouses cannot be the same.")
+            else:
+                ok, available = update_stock(cur, product_id, from_id, -quantity)
+                if ok:
+                    update_stock(cur, product_id, to_id, quantity)
+                    cur.execute(
+                        "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, ?, ?, 'TRANSFER')",
+                        (product_id, from_id, to_id, quantity),
+                    )
+                    conn.commit()
+                    flash("Stock transferred.")
+                else:
+                    flash(f"Not enough stock in source warehouse (available: {available}).")
 
         conn.close()
         return redirect(url_for("movements"))
 
     show_archived = request.args.get("archived") == "1" and session.get("role") == "admin"
+    archived_flag = 1 if show_archived else 0
+
     products_list = conn.execute("SELECT * FROM products WHERE is_archived = 0 ORDER BY name").fetchall()
     warehouses_list = conn.execute("SELECT * FROM warehouses WHERE is_archived = 0 ORDER BY name").fetchall()
 
-    sql = """
+    history = conn.execute("""
         SELECT m.id, m.movement_type, m.quantity, m.is_archived, m.created_at,
                p.name AS product_name,
                fw.name AS from_warehouse,
@@ -412,12 +504,9 @@ def movements():
         JOIN products p ON p.id = m.product_id
         LEFT JOIN warehouses fw ON fw.id = m.from_warehouse_id
         LEFT JOIN warehouses tw ON tw.id = m.to_warehouse_id
-    """
-    if not show_archived:
-        sql += " WHERE m.is_archived = 0"
-    sql += " ORDER BY m.id DESC"
-
-    history = conn.execute(sql).fetchall()
+        WHERE m.is_archived = ?
+        ORDER BY m.id DESC
+    """, (archived_flag,)).fetchall()
     conn.close()
 
     return render_template(

@@ -11,7 +11,12 @@
     </div>
     <div class="field">
       <label for="category">Category</label>
-      <input type="text" id="category" name="category" required>
+      <select id="category" name="category" required>
+        <option value="">-- Select Category --</option>
+        {% for cat in categories %}
+          <option value="{{ cat }}">{{ cat }}</option>
+        {% endfor %}
+      </select>
     </div>
     <button type="submit">Add</button>
   </form>
@@ -20,10 +25,10 @@
 
 <div class="box">
   <div class="box-header">
-    <h2>Products</h2>
+    <h2>{{ "Archived Products" if show_archived else "Products" }}</h2>
     {% if session.get('role') == 'admin' %}
       {% if show_archived %}
-        <a href="{{ url_for('products') }}" class="btn-link btn-secondary btn-sm">Hide Archived</a>
+        <a href="{{ url_for('products') }}" class="btn-link btn-secondary btn-sm">Back to Active</a>
       {% else %}
         <a href="{{ url_for('products', archived=1) }}" class="btn-link btn-secondary btn-sm">Show Archived</a>
       {% endif %}

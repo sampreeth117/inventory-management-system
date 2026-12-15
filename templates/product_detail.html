@@ -18,7 +18,11 @@
       </div>
       <div class="field">
         <label for="category">Category</label>
-        <input type="text" id="category" name="category" value="{{ product.category }}" required>
+        <select id="category" name="category" required>
+          {% for cat in categories %}
+            <option value="{{ cat }}" {% if cat == product.category %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
       </div>
       <button type="submit">Save Changes</button>
     </form>
