@@ -1,11 +1,23 @@
 import os
+import re
+import secrets
+import time
 from functools import wraps
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
-from database import get_connection, init_db
+from database import (
+    SANDBOX_TTL_SECONDS,
+    cleanup_expired_sandboxes,
+    delete_sandbox_db,
+    generate_token,
+    get_connection,
+    init_db,
+)
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "simple-inventory-secret")
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "simple-inventory-secret-key-change-me")
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 PRODUCT_CATEGORIES = [
     "Electronics",
@@ -17,8 +29,62 @@ PRODUCT_CATEGORIES = [
 ]
 
 LOW_STOCK_THRESHOLD = 10
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,32}$")
 
-init_db()
+
+def is_valid_token(token: str) -> bool:
+    return bool(token and TOKEN_RE.fullmatch(token))
+
+
+@app.before_request
+def manage_sandbox_session():
+    if request.endpoint == "static":
+        return
+
+    cleanup_expired_sandboxes()
+
+    now = time.time()
+    sandbox_id = session.get("sandbox_id")
+    started_at = session.get("sandbox_started_at")
+
+    if not sandbox_id or not started_at:
+        sandbox_id = secrets.token_urlsafe(16)
+        session["sandbox_id"] = sandbox_id
+        session["sandbox_started_at"] = now
+        init_db(sandbox_id)
+    elif now - started_at > SANDBOX_TTL_SECONDS:
+        delete_sandbox_db(sandbox_id)
+        sandbox_id = secrets.token_urlsafe(16)
+        session["sandbox_id"] = sandbox_id
+        session["sandbox_started_at"] = now
+        session.pop("user_id", None)
+        session.pop("username", None)
+        session.pop("role", None)
+        init_db(sandbox_id)
+        flash("Demo session expired. All data has been restored to its original state.")
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+@app.context_processor
+def inject_session_timer():
+    started_at = session.get("sandbox_started_at")
+    if started_at:
+        remaining = max(0, int(SANDBOX_TTL_SECONDS - (time.time() - started_at)))
+        mins = max(1, (remaining + 59) // 60) if remaining > 0 else 0
+    else:
+        mins = SANDBOX_TTL_SECONDS // 60
+    return {"session_remaining_mins": mins}
+
+
+def get_db():
+    return get_connection(session["sandbox_id"])
 
 
 def login_required(f):
@@ -76,7 +142,7 @@ def login():
             flash("Username and password are required.")
             return render_template("login.html")
 
-        conn = get_connection()
+        conn = get_db()
         user = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         conn.close()
 
@@ -93,7 +159,10 @@ def login():
 
 @app.route("/logout")
 def logout():
-    session.clear()
+    # Keep sandbox_id & sandbox_started_at so re-login preserves the visitor's session data
+    session.pop("user_id", None)
+    session.pop("username", None)
+    session.pop("role", None)
     flash("Logged out.")
     return redirect(url_for("login"))
 
@@ -101,10 +170,10 @@ def logout():
 @app.route("/")
 @login_required
 def dashboard():
-    conn = get_connection()
+    conn = get_db()
     stock_list = conn.execute("""
-        SELECT p.id AS product_id, p.name AS product_name, p.category,
-               w.id AS warehouse_id, w.name AS warehouse_name, s.quantity
+        SELECT p.public_token AS product_token, p.name AS product_name, p.category,
+               w.public_token AS warehouse_token, w.name AS warehouse_name, s.quantity
         FROM stock s
         JOIN products p ON p.id = s.product_id
         JOIN warehouses w ON w.id = s.warehouse_id
@@ -113,7 +182,7 @@ def dashboard():
     """).fetchall()
 
     recent_movements = conn.execute("""
-        SELECT m.id, m.movement_type, m.quantity, m.created_at,
+        SELECT m.movement_type, m.quantity, m.created_at,
                p.name AS product_name,
                fw.name AS from_warehouse,
                tw.name AS to_warehouse
@@ -140,7 +209,7 @@ def dashboard():
 @app.route("/products", methods=["GET", "POST"])
 @login_required
 def products():
-    conn = get_connection()
+    conn = get_db()
     if request.method == "POST":
         if session.get("role") not in ("admin", "manager"):
             conn.close()
@@ -161,7 +230,10 @@ def products():
             if existing:
                 flash("A product with that name already exists.")
             else:
-                conn.execute("INSERT INTO products (name, category) VALUES (?, ?)", (name, category))
+                conn.execute(
+                    "INSERT INTO products (public_token, name, category) VALUES (?, ?, ?)",
+                    (generate_token(), name, category),
+                )
                 conn.commit()
                 flash("Product added.")
         conn.close()
@@ -194,21 +266,27 @@ def products():
     )
 
 
-@app.route("/products/<int:product_id>", methods=["GET", "POST"])
+@app.route("/products/<string:token>", methods=["GET", "POST"])
 @login_required
-def product_detail(product_id):
-    conn = get_connection()
-    product = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+def product_detail(token):
+    if not is_valid_token(token):
+        flash("Invalid product link.")
+        return redirect(url_for("products"))
+
+    conn = get_db()
+    product = conn.execute("SELECT * FROM products WHERE public_token = ?", (token,)).fetchone()
     if not product:
         conn.close()
         flash("Product not found.")
         return redirect(url_for("products"))
 
+    product_id = product["id"]
+
     if request.method == "POST":
         if session.get("role") not in ("admin", "manager"):
             conn.close()
             flash("Access denied: You cannot edit products.")
-            return redirect(url_for("product_detail", product_id=product_id))
+            return redirect(url_for("product_detail", token=token))
 
         name = request.form.get("name", "").strip()
         category = request.form.get("category", "").strip()
@@ -232,10 +310,10 @@ def product_detail(product_id):
                 conn.commit()
                 flash("Product updated.")
         conn.close()
-        return redirect(url_for("product_detail", product_id=product_id))
+        return redirect(url_for("product_detail", token=token))
 
     stock_rows = conn.execute("""
-        SELECT w.id AS warehouse_id, w.name AS warehouse_name, w.location, s.quantity
+        SELECT w.public_token AS warehouse_token, w.name AS warehouse_name, w.location, s.quantity
         FROM stock s
         JOIN warehouses w ON w.id = s.warehouse_id
         WHERE s.product_id = ? AND s.quantity > 0 AND w.is_archived = 0
@@ -243,7 +321,7 @@ def product_detail(product_id):
     """, (product_id,)).fetchall()
 
     movement_rows = conn.execute("""
-        SELECT m.id, m.movement_type, m.quantity, m.created_at,
+        SELECT m.movement_type, m.quantity, m.created_at,
                fw.name AS from_warehouse, tw.name AS to_warehouse
         FROM movements m
         LEFT JOIN warehouses fw ON fw.id = m.from_warehouse_id
@@ -265,30 +343,38 @@ def product_detail(product_id):
     )
 
 
-@app.route("/products/<int:product_id>/archive", methods=["POST"])
+@app.route("/products/<string:token>/archive", methods=["POST"])
 @roles_required("admin")
-def archive_product(product_id):
-    conn = get_connection()
-    row = conn.execute("SELECT is_archived FROM products WHERE id = ?", (product_id,)).fetchone()
+def archive_product(token):
+    if not is_valid_token(token):
+        flash("Invalid product link.")
+        return redirect(url_for("products"))
+    conn = get_db()
+    row = conn.execute("SELECT id, is_archived FROM products WHERE public_token = ?", (token,)).fetchone()
     if row:
         new_val = 0 if row["is_archived"] else 1
-        conn.execute("UPDATE products SET is_archived = ? WHERE id = ?", (new_val, product_id))
+        conn.execute("UPDATE products SET is_archived = ? WHERE id = ?", (new_val, row["id"]))
         conn.commit()
         flash("Product archived." if new_val else "Product unarchived.")
     conn.close()
     return redirect(url_for("products"))
 
 
-@app.route("/products/<int:product_id>/delete", methods=["POST"])
+@app.route("/products/<string:token>/delete", methods=["POST"])
 @roles_required("admin")
-def delete_product(product_id):
-    conn = get_connection()
-    conn.execute("DELETE FROM stock WHERE product_id = ?", (product_id,))
-    conn.execute("DELETE FROM movements WHERE product_id = ?", (product_id,))
-    conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
-    conn.commit()
+def delete_product(token):
+    if not is_valid_token(token):
+        flash("Invalid product link.")
+        return redirect(url_for("products"))
+    conn = get_db()
+    row = conn.execute("SELECT id FROM products WHERE public_token = ?", (token,)).fetchone()
+    if row:
+        conn.execute("DELETE FROM stock WHERE product_id = ?", (row["id"],))
+        conn.execute("DELETE FROM movements WHERE product_id = ?", (row["id"],))
+        conn.execute("DELETE FROM products WHERE id = ?", (row["id"],))
+        conn.commit()
+        flash("Product deleted permanently.")
     conn.close()
-    flash("Product deleted permanently.")
     return redirect(url_for("products"))
 
 
@@ -297,7 +383,7 @@ def delete_product(product_id):
 @app.route("/warehouses", methods=["GET", "POST"])
 @roles_required("admin", "manager")
 def warehouses():
-    conn = get_connection()
+    conn = get_db()
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         location = request.form.get("location", "").strip()
@@ -311,7 +397,10 @@ def warehouses():
             if existing:
                 flash("A warehouse with that name already exists.")
             else:
-                conn.execute("INSERT INTO warehouses (name, location) VALUES (?, ?)", (name, location))
+                conn.execute(
+                    "INSERT INTO warehouses (public_token, name, location) VALUES (?, ?, ?)",
+                    (generate_token(), name, location),
+                )
                 conn.commit()
                 flash("Warehouse added.")
         conn.close()
@@ -326,15 +415,21 @@ def warehouses():
     return render_template("warehouses.html", warehouses=items, show_archived=show_archived)
 
 
-@app.route("/warehouses/<int:warehouse_id>", methods=["GET", "POST"])
+@app.route("/warehouses/<string:token>", methods=["GET", "POST"])
 @roles_required("admin", "manager")
-def warehouse_detail(warehouse_id):
-    conn = get_connection()
-    warehouse = conn.execute("SELECT * FROM warehouses WHERE id = ?", (warehouse_id,)).fetchone()
+def warehouse_detail(token):
+    if not is_valid_token(token):
+        flash("Invalid warehouse link.")
+        return redirect(url_for("warehouses"))
+
+    conn = get_db()
+    warehouse = conn.execute("SELECT * FROM warehouses WHERE public_token = ?", (token,)).fetchone()
     if not warehouse:
         conn.close()
         flash("Warehouse not found.")
         return redirect(url_for("warehouses"))
+
+    warehouse_id = warehouse["id"]
 
     if request.method == "POST":
         name = request.form.get("name", "").strip()
@@ -357,10 +452,10 @@ def warehouse_detail(warehouse_id):
                 conn.commit()
                 flash("Warehouse updated.")
         conn.close()
-        return redirect(url_for("warehouse_detail", warehouse_id=warehouse_id))
+        return redirect(url_for("warehouse_detail", token=token))
 
     stock_rows = conn.execute("""
-        SELECT p.id AS product_id, p.name AS product_name, p.category, s.quantity
+        SELECT p.public_token AS product_token, p.name AS product_name, p.category, s.quantity
         FROM stock s
         JOIN products p ON p.id = s.product_id
         WHERE s.warehouse_id = ? AND s.quantity > 0 AND p.is_archived = 0
@@ -368,7 +463,7 @@ def warehouse_detail(warehouse_id):
     """, (warehouse_id,)).fetchall()
 
     movement_rows = conn.execute("""
-        SELECT m.id, m.movement_type, m.quantity, m.created_at,
+        SELECT m.movement_type, m.quantity, m.created_at,
                p.name AS product_name,
                fw.name AS from_warehouse, tw.name AS to_warehouse
         FROM movements m
@@ -391,29 +486,37 @@ def warehouse_detail(warehouse_id):
     )
 
 
-@app.route("/warehouses/<int:warehouse_id>/archive", methods=["POST"])
+@app.route("/warehouses/<string:token>/archive", methods=["POST"])
 @roles_required("admin")
-def archive_warehouse(warehouse_id):
-    conn = get_connection()
-    row = conn.execute("SELECT is_archived FROM warehouses WHERE id = ?", (warehouse_id,)).fetchone()
+def archive_warehouse(token):
+    if not is_valid_token(token):
+        flash("Invalid warehouse link.")
+        return redirect(url_for("warehouses"))
+    conn = get_db()
+    row = conn.execute("SELECT id, is_archived FROM warehouses WHERE public_token = ?", (token,)).fetchone()
     if row:
         new_val = 0 if row["is_archived"] else 1
-        conn.execute("UPDATE warehouses SET is_archived = ? WHERE id = ?", (new_val, warehouse_id))
+        conn.execute("UPDATE warehouses SET is_archived = ? WHERE id = ?", (new_val, row["id"]))
         conn.commit()
         flash("Warehouse archived." if new_val else "Warehouse unarchived.")
     conn.close()
     return redirect(url_for("warehouses"))
 
 
-@app.route("/warehouses/<int:warehouse_id>/delete", methods=["POST"])
+@app.route("/warehouses/<string:token>/delete", methods=["POST"])
 @roles_required("admin")
-def delete_warehouse(warehouse_id):
-    conn = get_connection()
-    conn.execute("DELETE FROM stock WHERE warehouse_id = ?", (warehouse_id,))
-    conn.execute("DELETE FROM warehouses WHERE id = ?", (warehouse_id,))
-    conn.commit()
+def delete_warehouse(token):
+    if not is_valid_token(token):
+        flash("Invalid warehouse link.")
+        return redirect(url_for("warehouses"))
+    conn = get_db()
+    row = conn.execute("SELECT id FROM warehouses WHERE public_token = ?", (token,)).fetchone()
+    if row:
+        conn.execute("DELETE FROM stock WHERE warehouse_id = ?", (row["id"],))
+        conn.execute("DELETE FROM warehouses WHERE id = ?", (row["id"],))
+        conn.commit()
+        flash("Warehouse deleted permanently.")
     conn.close()
-    flash("Warehouse deleted permanently.")
     return redirect(url_for("warehouses"))
 
 
@@ -422,12 +525,12 @@ def delete_warehouse(warehouse_id):
 @app.route("/movements", methods=["GET", "POST"])
 @login_required
 def movements():
-    conn = get_connection()
+    conn = get_db()
     if request.method == "POST":
         movement_type = request.form.get("movement_type", "").strip().upper()
-        product_id = request.form.get("product_id", type=int)
-        from_id = request.form.get("from_warehouse_id", type=int)
-        to_id = request.form.get("to_warehouse_id", type=int)
+        product_token = request.form.get("product_token", "").strip()
+        from_token = request.form.get("from_warehouse_token", "").strip()
+        to_token = request.form.get("to_warehouse_token", "").strip()
         quantity = request.form.get("quantity", type=int)
 
         if movement_type not in ("IN", "OUT", "TRANSFER"):
@@ -435,49 +538,57 @@ def movements():
             conn.close()
             return redirect(url_for("movements"))
 
-        if not product_id or not quantity or quantity <= 0:
+        if not is_valid_token(product_token) or not quantity or quantity <= 0:
             flash("Please select a product and enter a quantity greater than 0.")
             conn.close()
             return redirect(url_for("movements"))
 
-        # Validate product is active
         prod = conn.execute(
-            "SELECT id FROM products WHERE id = ? AND is_archived = 0", (product_id,)
+            "SELECT id FROM products WHERE public_token = ? AND is_archived = 0", (product_token,)
         ).fetchone()
         if not prod:
             flash("Selected product does not exist or is archived.")
             conn.close()
             return redirect(url_for("movements"))
 
+        product_id = prod["id"]
         cur = conn.cursor()
 
         if movement_type == "IN":
-            wh_to = conn.execute(
-                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (to_id,)
-            ).fetchone() if to_id else None
+            wh_to = (
+                conn.execute(
+                    "SELECT id FROM warehouses WHERE public_token = ? AND is_archived = 0", (to_token,)
+                ).fetchone()
+                if is_valid_token(to_token)
+                else None
+            )
             if not wh_to:
                 flash("Please select a valid destination warehouse for Stock IN.")
             else:
-                update_stock(cur, product_id, to_id, quantity)
+                update_stock(cur, product_id, wh_to["id"], quantity)
                 cur.execute(
-                    "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, NULL, ?, ?, 'IN')",
-                    (product_id, to_id, quantity),
+                    "INSERT INTO movements (public_token, product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, NULL, ?, ?, 'IN')",
+                    (generate_token(), product_id, wh_to["id"], quantity),
                 )
                 conn.commit()
                 flash("Stock added.")
 
         elif movement_type == "OUT":
-            wh_from = conn.execute(
-                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (from_id,)
-            ).fetchone() if from_id else None
+            wh_from = (
+                conn.execute(
+                    "SELECT id FROM warehouses WHERE public_token = ? AND is_archived = 0", (from_token,)
+                ).fetchone()
+                if is_valid_token(from_token)
+                else None
+            )
             if not wh_from:
                 flash("Please select a valid source warehouse for Stock OUT.")
             else:
-                ok, available = update_stock(cur, product_id, from_id, -quantity)
+                ok, available = update_stock(cur, product_id, wh_from["id"], -quantity)
                 if ok:
                     cur.execute(
-                        "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, NULL, ?, 'OUT')",
-                        (product_id, from_id, quantity),
+                        "INSERT INTO movements (public_token, product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, ?, NULL, ?, 'OUT')",
+                        (generate_token(), product_id, wh_from["id"], quantity),
                     )
                     conn.commit()
                     flash("Stock removed.")
@@ -485,24 +596,32 @@ def movements():
                     flash(f"Not enough stock in source warehouse (available: {available}).")
 
         elif movement_type == "TRANSFER":
-            wh_from = conn.execute(
-                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (from_id,)
-            ).fetchone() if from_id else None
-            wh_to = conn.execute(
-                "SELECT id FROM warehouses WHERE id = ? AND is_archived = 0", (to_id,)
-            ).fetchone() if to_id else None
+            wh_from = (
+                conn.execute(
+                    "SELECT id FROM warehouses WHERE public_token = ? AND is_archived = 0", (from_token,)
+                ).fetchone()
+                if is_valid_token(from_token)
+                else None
+            )
+            wh_to = (
+                conn.execute(
+                    "SELECT id FROM warehouses WHERE public_token = ? AND is_archived = 0", (to_token,)
+                ).fetchone()
+                if is_valid_token(to_token)
+                else None
+            )
 
             if not wh_from or not wh_to:
                 flash("Both source and destination warehouses are required for a transfer.")
-            elif from_id == to_id:
+            elif wh_from["id"] == wh_to["id"]:
                 flash("Source and destination warehouses cannot be the same.")
             else:
-                ok, available = update_stock(cur, product_id, from_id, -quantity)
+                ok, available = update_stock(cur, product_id, wh_from["id"], -quantity)
                 if ok:
-                    update_stock(cur, product_id, to_id, quantity)
+                    update_stock(cur, product_id, wh_to["id"], quantity)
                     cur.execute(
-                        "INSERT INTO movements (product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, ?, ?, 'TRANSFER')",
-                        (product_id, from_id, to_id, quantity),
+                        "INSERT INTO movements (public_token, product_id, from_warehouse_id, to_warehouse_id, quantity, movement_type) VALUES (?, ?, ?, ?, ?, 'TRANSFER')",
+                        (generate_token(), product_id, wh_from["id"], wh_to["id"], quantity),
                     )
                     conn.commit()
                     flash("Stock transferred.")
@@ -521,7 +640,7 @@ def movements():
     warehouses_list = conn.execute("SELECT * FROM warehouses WHERE is_archived = 0 ORDER BY name").fetchall()
 
     sql = """
-        SELECT m.id, m.movement_type, m.quantity, m.is_archived, m.created_at,
+        SELECT m.public_token, m.movement_type, m.quantity, m.is_archived, m.created_at,
                p.name AS product_name,
                fw.name AS from_warehouse,
                tw.name AS to_warehouse
@@ -555,30 +674,62 @@ def movements():
     )
 
 
-@app.route("/movements/<int:movement_id>/archive", methods=["POST"])
+@app.route("/movements/<string:token>/archive", methods=["POST"])
 @roles_required("admin")
-def archive_movement(movement_id):
-    conn = get_connection()
-    row = conn.execute("SELECT is_archived FROM movements WHERE id = ?", (movement_id,)).fetchone()
+def archive_movement(token):
+    if not is_valid_token(token):
+        flash("Invalid movement link.")
+        return redirect(url_for("movements"))
+    conn = get_db()
+    row = conn.execute("SELECT id, is_archived FROM movements WHERE public_token = ?", (token,)).fetchone()
     if row:
         new_val = 0 if row["is_archived"] else 1
-        conn.execute("UPDATE movements SET is_archived = ? WHERE id = ?", (new_val, movement_id))
+        conn.execute("UPDATE movements SET is_archived = ? WHERE id = ?", (new_val, row["id"]))
         conn.commit()
         flash("Movement archived." if new_val else "Movement unarchived.")
     conn.close()
     return redirect(url_for("movements"))
 
 
-@app.route("/movements/<int:movement_id>/delete", methods=["POST"])
+@app.route("/movements/<string:token>/delete", methods=["POST"])
 @roles_required("admin")
-def delete_movement(movement_id):
-    conn = get_connection()
-    conn.execute("DELETE FROM movements WHERE id = ?", (movement_id,))
+def delete_movement(token):
+    if not is_valid_token(token):
+        flash("Invalid movement link.")
+        return redirect(url_for("movements"))
+    conn = get_db()
+    conn.execute("DELETE FROM movements WHERE public_token = ?", (token,))
     conn.commit()
     conn.close()
     flash("Movement deleted permanently.")
     return redirect(url_for("movements"))
 
 
+# --- HARDENED FALLBACKS & ERROR HANDLERS ---
+
+@app.errorhandler(404)
+def page_not_found(_err):
+    flash("Page not found.")
+    return redirect(url_for("dashboard") if "user_id" in session else url_for("login"))
+
+
+@app.errorhandler(405)
+def method_not_allowed(_err):
+    flash("Invalid request method.")
+    return redirect(url_for("dashboard") if "user_id" in session else url_for("login"))
+
+
+@app.errorhandler(500)
+def internal_error(_err):
+    flash("Something went wrong. Please try again.")
+    return redirect(url_for("dashboard") if "user_id" in session else url_for("login"))
+
+
+@app.route("/<path:unknown_path>")
+def catch_all(unknown_path):
+    flash("Page not found.")
+    return redirect(url_for("dashboard") if "user_id" in session else url_for("login"))
+
+
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1", port=5000)

@@ -17,7 +17,7 @@
           {% if session.get('role') != 'representative' %}
             <a href="{{ url_for('warehouses') }}">Warehouses</a>
           {% endif %}
-          <span class="user-tag">{{ session.get('username') }} ({{ session.get('role') }})</span>
+          <span class="user-tag">{{ session.get('username') }} ({{ session.get('role') }}) &middot; Resets in {{ session_remaining_mins }}m</span>
           <a href="{{ url_for('logout') }}">Logout</a>
         {% else %}
           <a href="{{ url_for('login') }}">Login</a>

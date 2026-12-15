@@ -14,31 +14,31 @@
     </div>
 
     <div class="field">
-      <label for="product_id">Product</label>
-      <select id="product_id" name="product_id" required>
+      <label for="product_token">Product</label>
+      <select id="product_token" name="product_token" required>
         <option value="">-- Select --</option>
         {% for p in products %}
-          <option value="{{ p.id }}">{{ p.name }}</option>
+          <option value="{{ p.public_token }}">{{ p.name }}</option>
         {% endfor %}
       </select>
     </div>
 
     <div class="field">
-      <label for="from_warehouse_id">From Warehouse</label>
-      <select id="from_warehouse_id" name="from_warehouse_id">
+      <label for="from_warehouse_token">From Warehouse</label>
+      <select id="from_warehouse_token" name="from_warehouse_token">
         <option value="">-- None --</option>
         {% for w in warehouses %}
-          <option value="{{ w.id }}">{{ w.name }}</option>
+          <option value="{{ w.public_token }}">{{ w.name }}</option>
         {% endfor %}
       </select>
     </div>
 
     <div class="field">
-      <label for="to_warehouse_id">To Warehouse</label>
-      <select id="to_warehouse_id" name="to_warehouse_id">
+      <label for="to_warehouse_token">To Warehouse</label>
+      <select id="to_warehouse_token" name="to_warehouse_token">
         <option value="">-- None --</option>
         {% for w in warehouses %}
-          <option value="{{ w.id }}">{{ w.name }}</option>
+          <option value="{{ w.public_token }}">{{ w.name }}</option>
         {% endfor %}
       </select>
     </div>
@@ -109,10 +109,10 @@
             <td>{{ "Archived" if m.is_archived else "Active" }}</td>
             <td>
               <div class="actions">
-                <form class="inline-form" method="POST" action="{{ url_for('archive_movement', movement_id=m.id) }}">
+                <form class="inline-form" method="POST" action="{{ url_for('archive_movement', token=m.public_token) }}">
                   <button type="submit" class="btn-secondary btn-sm">{{ "Unarchive" if m.is_archived else "Archive" }}</button>
                 </form>
-                <form class="inline-form" method="POST" action="{{ url_for('delete_movement', movement_id=m.id) }}" onsubmit="return confirm('Delete this movement record?');">
+                <form class="inline-form" method="POST" action="{{ url_for('delete_movement', token=m.public_token) }}" onsubmit="return confirm('Delete this movement record?');">
                   <button type="submit" class="btn-danger btn-sm">Delete</button>
                 </form>
               </div>

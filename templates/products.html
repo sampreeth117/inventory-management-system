@@ -66,16 +66,16 @@
       {% for p in products %}
         <tr>
           <td>{{ loop.index }}</td>
-          <td><a href="{{ url_for('product_detail', product_id=p.id) }}">{{ p.name }}</a></td>
+          <td><a href="{{ url_for('product_detail', token=p.public_token) }}">{{ p.name }}</a></td>
           <td>{{ p.category }}</td>
           {% if session.get('role') == 'admin' %}
             <td>{{ "Archived" if p.is_archived else "Active" }}</td>
             <td>
               <div class="actions">
-                <form class="inline-form" method="POST" action="{{ url_for('archive_product', product_id=p.id) }}">
+                <form class="inline-form" method="POST" action="{{ url_for('archive_product', token=p.public_token) }}">
                   <button type="submit" class="btn-secondary btn-sm">{{ "Unarchive" if p.is_archived else "Archive" }}</button>
                 </form>
-                <form class="inline-form" method="POST" action="{{ url_for('delete_product', product_id=p.id) }}" onsubmit="return confirm('Delete this product permanently?');">
+                <form class="inline-form" method="POST" action="{{ url_for('delete_product', token=p.public_token) }}" onsubmit="return confirm('Delete this product permanently?');">
                   <button type="submit" class="btn-danger btn-sm">Delete</button>
                 </form>
               </div>

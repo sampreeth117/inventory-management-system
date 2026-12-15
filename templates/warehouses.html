@@ -43,16 +43,16 @@
       {% for w in warehouses %}
         <tr>
           <td>{{ loop.index }}</td>
-          <td><a href="{{ url_for('warehouse_detail', warehouse_id=w.id) }}">{{ w.name }}</a></td>
+          <td><a href="{{ url_for('warehouse_detail', token=w.public_token) }}">{{ w.name }}</a></td>
           <td>{{ w.location }}</td>
           {% if session.get('role') == 'admin' %}
             <td>{{ "Archived" if w.is_archived else "Active" }}</td>
             <td>
               <div class="actions">
-                <form class="inline-form" method="POST" action="{{ url_for('archive_warehouse', warehouse_id=w.id) }}">
+                <form class="inline-form" method="POST" action="{{ url_for('archive_warehouse', token=w.public_token) }}">
                   <button type="submit" class="btn-secondary btn-sm">{{ "Unarchive" if w.is_archived else "Archive" }}</button>
                 </form>
-                <form class="inline-form" method="POST" action="{{ url_for('delete_warehouse', warehouse_id=w.id) }}" onsubmit="return confirm('Delete this warehouse permanently?');">
+                <form class="inline-form" method="POST" action="{{ url_for('delete_warehouse', token=w.public_token) }}" onsubmit="return confirm('Delete this warehouse permanently?');">
                   <button type="submit" class="btn-danger btn-sm">Delete</button>
                 </form>
               </div>

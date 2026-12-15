@@ -20,11 +20,11 @@
       {% for item in stock_list %}
         <tr>
           <td>{{ loop.index }}</td>
-          <td><a href="{{ url_for('product_detail', product_id=item.product_id) }}">{{ item.product_name }}</a></td>
+          <td><a href="{{ url_for('product_detail', token=item.product_token) }}">{{ item.product_name }}</a></td>
           <td>{{ item.category }}</td>
           <td>
             {% if session.get('role') != 'representative' %}
-              <a href="{{ url_for('warehouse_detail', warehouse_id=item.warehouse_id) }}">{{ item.warehouse_name }}</a>
+              <a href="{{ url_for('warehouse_detail', token=item.warehouse_token) }}">{{ item.warehouse_name }}</a>
             {% else %}
               {{ item.warehouse_name }}
             {% endif %}

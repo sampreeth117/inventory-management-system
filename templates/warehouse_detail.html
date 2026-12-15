@@ -10,7 +10,7 @@
   </div>
 
   <h3>Edit Warehouse</h3>
-  <form method="POST" action="{{ url_for('warehouse_detail', warehouse_id=warehouse.id) }}">
+  <form method="POST" action="{{ url_for('warehouse_detail', token=warehouse.public_token) }}">
     <div class="field">
       <label for="name">Warehouse Name</label>
       <input type="text" id="name" name="name" value="{{ warehouse.name }}" required>
@@ -24,10 +24,10 @@
 
   {% if session.get('role') == 'admin' %}
     <div class="actions" style="margin-top: 14px;">
-      <form class="inline-form" method="POST" action="{{ url_for('archive_warehouse', warehouse_id=warehouse.id) }}">
+      <form class="inline-form" method="POST" action="{{ url_for('archive_warehouse', token=warehouse.public_token) }}">
         <button type="submit" class="btn-secondary">{{ "Unarchive Warehouse" if warehouse.is_archived else "Archive Warehouse" }}</button>
       </form>
-      <form class="inline-form" method="POST" action="{{ url_for('delete_warehouse', warehouse_id=warehouse.id) }}" onsubmit="return confirm('Delete this warehouse permanently?');">
+      <form class="inline-form" method="POST" action="{{ url_for('delete_warehouse', token=warehouse.public_token) }}" onsubmit="return confirm('Delete this warehouse permanently?');">
         <button type="submit" class="btn-danger">Delete Warehouse</button>
       </form>
     </div>
@@ -49,7 +49,7 @@
       {% for s in stock_rows %}
         <tr>
           <td>{{ loop.index }}</td>
-          <td><a href="{{ url_for('product_detail', product_id=s.product_id) }}">{{ s.product_name }}</a></td>
+          <td><a href="{{ url_for('product_detail', token=s.product_token) }}">{{ s.product_name }}</a></td>
           <td>{{ s.category }}</td>
           <td>
             {% if s.quantity <= low_stock_threshold %}

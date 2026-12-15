@@ -11,7 +11,7 @@
 
   {% if session.get('role') in ['admin', 'manager'] %}
     <h3>Edit Product</h3>
-    <form method="POST" action="{{ url_for('product_detail', product_id=product.id) }}">
+    <form method="POST" action="{{ url_for('product_detail', token=product.public_token) }}">
       <div class="field">
         <label for="name">Product Name</label>
         <input type="text" id="name" name="name" value="{{ product.name }}" required>
@@ -30,10 +30,10 @@
 
   {% if session.get('role') == 'admin' %}
     <div class="actions" style="margin-top: 14px;">
-      <form class="inline-form" method="POST" action="{{ url_for('archive_product', product_id=product.id) }}">
+      <form class="inline-form" method="POST" action="{{ url_for('archive_product', token=product.public_token) }}">
         <button type="submit" class="btn-secondary">{{ "Unarchive Product" if product.is_archived else "Archive Product" }}</button>
       </form>
-      <form class="inline-form" method="POST" action="{{ url_for('delete_product', product_id=product.id) }}" onsubmit="return confirm('Delete this product permanently?');">
+      <form class="inline-form" method="POST" action="{{ url_for('delete_product', token=product.public_token) }}" onsubmit="return confirm('Delete this product permanently?');">
         <button type="submit" class="btn-danger">Delete Product</button>
       </form>
     </div>
@@ -57,7 +57,7 @@
           <td>{{ loop.index }}</td>
           <td>
             {% if session.get('role') != 'representative' %}
-              <a href="{{ url_for('warehouse_detail', warehouse_id=s.warehouse_id) }}">{{ s.warehouse_name }}</a>
+              <a href="{{ url_for('warehouse_detail', token=s.warehouse_token) }}">{{ s.warehouse_name }}</a>
             {% else %}
               {{ s.warehouse_name }}
             {% endif %}
